@@ -76,6 +76,10 @@ input[type=file]{display:none}
 .sort-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 16px 0}
 .sort-label{font-size:11px;color:#5a8a9c;margin-bottom:3px}
 .sort-bar select{font-size:13px;padding:6px 10px}
+.search-box{padding:0 0 2px}
+.search-box input{width:100%;border:1px solid #d4e6ec;border-radius:10px;padding:9px 11px;font-size:16px;background:#fbf9f2;color:#2a4a55;outline:none;box-sizing:border-box}
+.search-box input:focus{border-color:#8fb8c8;background:#fff}
+.search-count{font-size:12px;color:#5a8a9c;padding:8px 2px 0}
 .group-block{margin-bottom:16px}
 .group-label{font-size:11px;font-weight:700;color:#5a8a9c;letter-spacing:.06em;margin-bottom:7px;display:flex;align-items:center;gap:5px}
 .item-card{background:#fffdf8;border:1.3px solid #c8dfe6;border-radius:12px;padding:11px 12px;display:flex;align-items:stretch;gap:10px;margin-bottom:8px;box-shadow:0 1px 6px rgba(143,184,200,.08)}
@@ -283,6 +287,9 @@ body.theme-leather{background:#1a1816;background-image:radial-gradient(rgba(255,
 .theme-leather .folder-chip.active .folder-count{background:rgba(0,0,0,.15);color:#1a1816}
 .theme-leather .sort-label{color:#c8a768}
 .theme-leather .sort-bar select{background:transparent;border-color:rgba(176,143,85,.55);color:#e9e1cf}
+.theme-leather .search-box input{background:transparent;border-color:rgba(176,143,85,.55);color:#e9e1cf}
+.theme-leather .search-box input::placeholder{color:rgba(233,225,207,.5)}
+.theme-leather .search-count{color:#c8a768}
 .theme-leather .sort-bar select option{color:#261f15}
 .theme-leather .group-label{color:#c8a768;letter-spacing:.1em}
 .theme-leather .group-label::after{content:'';flex:1;height:1px;background:rgba(176,143,85,.4)}
@@ -384,7 +391,7 @@ body.theme-leather{background:#1a1816;background-image:radial-gradient(rgba(255,
 </div>
 
 <script>
-const APP_VERSION='2026-10-31-19'; // 更新時にこの値を変えると新バージョン検知に使えます
+const APP_VERSION='2026-12-12-1'; // 更新時にこの値を変えると新バージョン検知に使えます
 const GAS_URL='https://script.google.com/macros/s/AKfycbygPEd4lQT2YPtNSolSbp7HhBD7ATbXzUrWU0HCBsSsY-jKUAP6w72K_kXU2yGeRkmkWQ/exec';
 let currentGarden=localStorage.getItem('kaidashi_garden')||'';
 let folders=[];
@@ -2042,10 +2049,16 @@ function renderAdmin(){
   const nav=isLeatherTheme()
     ?lcdPanelHTML(`<div class="tabs">${holdTab}${masterTab}</div>`)
     :`<div class="tabs five">${tab('pending',`要購入 (${toBuyItems().length})`)}${tab('waiting',`到着待ち (${waitingItems().length})`)}${holdTab}${tab('done',`購入済 (${done.length})`)}${masterTab}</div>`;
+  // 検索中に裏で再描画されても、入力欄のフォーカスとカーソル位置を保つ
+  const ae=document.activeElement,keepSearch=ae&&ae.id==='done-search'?ae.selectionStart:null;
   document.getElementById('admin-view').innerHTML=`
   ${nav}
   ${adminTab!=='master'?renderFolderBar(true):''}  ${adminTab==='pending'?renderActionBar():''}
   ${adminTab==='pending'?renderPendingList():adminTab==='waiting'?renderWaitingList():adminTab==='hold'?renderHoldList():adminTab==='done'?renderDoneList():renderMasterTab()}`;
+  if(keepSearch!==null){
+    const el=document.getElementById('done-search');
+    if(el){el.focus();try{el.setSelectionRange(keepSearch,keepSearch);}catch(e){}}
+  }
   if(adminTab==='master'){
     setTimeout(()=>{
       makeReorderable('requester-list','requester');
@@ -2056,7 +2069,7 @@ function renderAdmin(){
   }
 }
 function setAdminTab(t){
-  adminTab=t;filterCat='all';filterPlace='all';renderAdmin();
+  adminTab=t;filterCat='all';filterPlace='all';doneSearch='';renderAdmin();
   loadAll(true).then(()=>renderAdmin());
 }
 
@@ -2329,10 +2342,36 @@ function renderWaitingList(){
   return`<div class="section" style="padding-top:10px">${sortBar2('waitingSort1','waitingSort2')}${groupedCards(filterByFolder(waiting),waitingSort1,waitingSort2,{holdBtn:true,placeEditable:true,folderEditable:true})}</div>`;
 }
 
+/* ── 購入済の検索（ひらがな・カタカナ、全角・半角、大文字・小文字を区別しない。スペース区切りで絞り込み） ─── */
+let doneSearch='';
+function normSearch(s){
+  return String(s||'').normalize('NFKC').toLowerCase().replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+0x60));
+}
+function matchesSearch(i,q){
+  const words=normSearch(q).split(/\s+/).filter(Boolean);
+  if(!words.length)return true;
+  const o=parseOptions(i);
+  const hay=normSearch([i.name,i.requester,i.place,getCatLabel(i.cat||'zappi'),i.memo,i.qty,
+    fmtDate(i.boughtAt||i.created),getFolderName(i.folder),o?o.items.map(x=>x.name).join(' '):''].join(' '));
+  return words.every(w=>hay.includes(w));
+}
+function doneResultsHTML(){
+  const list=filterByFolder(done).filter(i=>matchesSearch(i,doneSearch));
+  const count=doneSearch.trim()?`<div class="search-count">${list.length}件見つかりました</div>`:'';
+  return count+(list.length
+    ?groupedCards(list,doneSort1,doneSort2,{doneToPublicBtn:true,rebuyBtn:true,deleteBtn:true,isDone:true,placeEditable:true,folderEditable:true,usualBtn:true})
+    :'<div class="empty">該当なし</div>');
+}
+function setDoneSearch(v){
+  doneSearch=v;
+  const el=document.getElementById('done-results');
+  if(el)el.innerHTML=doneResultsHTML();
+}
 function renderDoneList(){
   if(!done.length)return'<div class="empty"><span class="empty-icon">🛍</span>購入済アイテムはありません</div>';
-  const doneFiltered=filterByFolder(done);
-  return`<div class="section" style="padding-top:10px">${sortBar2('doneSort1','doneSort2')}${groupedCards(doneFiltered,doneSort1,doneSort2,{doneToPublicBtn:true,rebuyBtn:true,deleteBtn:true,isDone:true,placeEditable:true,folderEditable:true,usualBtn:true})}</div>`;
+  return`<div class="section" style="padding-top:10px">
+    <div class="search-box"><input type="search" id="done-search" placeholder="🔍 品名・依頼者・購入場所・日付で検索" value="${esc(doneSearch)}" oninput="setDoneSearch(this.value)" autocomplete="off"></div>
+    ${sortBar2('doneSort1','doneSort2')}<div id="done-results">${doneResultsHTML()}</div></div>`;
 }
 
 /* ── マスタ管理タブ ─── */
