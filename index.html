@@ -391,7 +391,7 @@ body.theme-leather{background:#1a1816;background-image:radial-gradient(rgba(255,
 </div>
 
 <script>
-const APP_VERSION='2026-12-12-1'; // 更新時にこの値を変えると新バージョン検知に使えます
+const APP_VERSION='2026-12-12-2'; // 更新時にこの値を変えると新バージョン検知に使えます
 const GAS_URL='https://script.google.com/macros/s/AKfycbygPEd4lQT2YPtNSolSbp7HhBD7ATbXzUrWU0HCBsSsY-jKUAP6w72K_kXU2yGeRkmkWQ/exec';
 let currentGarden=localStorage.getItem('kaidashi_garden')||'';
 let folders=[];
@@ -583,7 +583,7 @@ function renderModeBtn(){
 }
 function goStaff(){
   if(mode==='staff')return;
-  mode='staff';
+  mode='staff';doneSearch='';
   document.getElementById('staff-view').style.display='block';
   document.getElementById('admin-view').style.display='none';
   updateGardenHeader();
@@ -596,7 +596,7 @@ function goStaff(){
 }
 function goAdmin(){
   if(mode==='admin')return;
-  mode='admin';
+  mode='admin';doneSearch='';
   document.getElementById('staff-view').style.display='none';
   document.getElementById('admin-view').style.display='block';
   updateGardenHeader();
@@ -999,6 +999,7 @@ function restoreRequestFormState(state){
 function renderStaff(){
   document.body.classList.remove('theme-leather');
   document.body.dataset.view=staffTab; // タブに合わせて背景色を変える
+  const keepSearch=captureSearchFocus();
   document.getElementById('staff-view').innerHTML=`
   <div class="tabs staff-tabs">
     <button class="tab ${staffTab==='mylist'?'active':''}" onclick="setStaffTab('mylist')">依頼中 (${filterByFolder(pending).length})</button>
@@ -1011,9 +1012,10 @@ function renderStaff(){
     <button class="footer-btn t-usual ${staffTab==='usual'?'active':''}" onclick="setStaffTab('usual')"><span class="ic">⭐</span>定番から選ぶ</button>
   </div>`;
   renderStaffContent();
+  restoreSearchFocus(keepSearch);
 }
 function setStaffTab(t){
-  staffTab=t;renderStaff();
+  staffTab=t;doneSearch='';renderStaff();
   loadAll(true).then(()=>{
     const preserved=captureRequestFormState();
     renderStaff();
@@ -1733,7 +1735,7 @@ function renderMyList(){
 function renderStaffHistory(){
   const doneF=filterByFolder(done);
   if(!doneF.length)return'<div class="empty"><span class="empty-icon">🕐</span>購入履歴はありません</div>';
-  return`<div class="section">${sortBar2('doneSort1','doneSort2')}${groupedCards(doneF,doneSort1,doneSort2,{rebuyBtn:true,isDone:true,usualBtn:true})}</div>`;
+  return`<div class="section">${searchBoxHTML()}${sortBar2('doneSort1','doneSort2')}<div id="done-results">${doneResultsHTML()}</div></div>`;
 }
 
 function onRequesterChange(){
@@ -2049,16 +2051,12 @@ function renderAdmin(){
   const nav=isLeatherTheme()
     ?lcdPanelHTML(`<div class="tabs">${holdTab}${masterTab}</div>`)
     :`<div class="tabs five">${tab('pending',`要購入 (${toBuyItems().length})`)}${tab('waiting',`到着待ち (${waitingItems().length})`)}${holdTab}${tab('done',`購入済 (${done.length})`)}${masterTab}</div>`;
-  // 検索中に裏で再描画されても、入力欄のフォーカスとカーソル位置を保つ
-  const ae=document.activeElement,keepSearch=ae&&ae.id==='done-search'?ae.selectionStart:null;
+  const keepSearch=captureSearchFocus();
   document.getElementById('admin-view').innerHTML=`
   ${nav}
   ${adminTab!=='master'?renderFolderBar(true):''}  ${adminTab==='pending'?renderActionBar():''}
   ${adminTab==='pending'?renderPendingList():adminTab==='waiting'?renderWaitingList():adminTab==='hold'?renderHoldList():adminTab==='done'?renderDoneList():renderMasterTab()}`;
-  if(keepSearch!==null){
-    const el=document.getElementById('done-search');
-    if(el){el.focus();try{el.setSelectionRange(keepSearch,keepSearch);}catch(e){}}
-  }
+  restoreSearchFocus(keepSearch);
   if(adminTab==='master'){
     setTimeout(()=>{
       makeReorderable('requester-list','requester');
@@ -2355,23 +2353,39 @@ function matchesSearch(i,q){
     fmtDate(i.boughtAt||i.created),getFolderName(i.folder),o?o.items.map(x=>x.name).join(' '):''].join(' '));
   return words.every(w=>hay.includes(w));
 }
+// 検索欄はリクエスト画面と買出し画面の両方にあるので、表示中の画面の中だけを探す
+function searchRoot(){return document.getElementById(mode==='staff'?'staff-view':'admin-view');}
+// 検索中に裏で再描画されても、入力欄のフォーカスとカーソル位置を保つ
+function captureSearchFocus(){
+  const ae=document.activeElement;
+  return ae&&ae.id==='done-search'?ae.selectionStart:null;
+}
+function restoreSearchFocus(pos){
+  if(pos===null)return;
+  const el=searchRoot().querySelector('#done-search');
+  if(el){el.focus();try{el.setSelectionRange(pos,pos);}catch(e){}}
+}
+function searchBoxHTML(){
+  return`<div class="search-box"><input type="search" id="done-search" placeholder="🔍 品名・依頼者・購入場所・日付で検索" value="${esc(doneSearch)}" oninput="setDoneSearch(this.value)" autocomplete="off"></div>`;
+}
+// 買出し画面の購入済とリクエスト画面の購入履歴で共用。ボタンは画面ごとに変える
 function doneResultsHTML(){
   const list=filterByFolder(done).filter(i=>matchesSearch(i,doneSearch));
   const count=doneSearch.trim()?`<div class="search-count">${list.length}件見つかりました</div>`:'';
-  return count+(list.length
-    ?groupedCards(list,doneSort1,doneSort2,{doneToPublicBtn:true,rebuyBtn:true,deleteBtn:true,isDone:true,placeEditable:true,folderEditable:true,usualBtn:true})
-    :'<div class="empty">該当なし</div>');
+  const cardOpts=mode==='staff'
+    ?{rebuyBtn:true,isDone:true,usualBtn:true}
+    :{doneToPublicBtn:true,rebuyBtn:true,deleteBtn:true,isDone:true,placeEditable:true,folderEditable:true,usualBtn:true};
+  return count+(list.length?groupedCards(list,doneSort1,doneSort2,cardOpts):'<div class="empty">該当なし</div>');
 }
 function setDoneSearch(v){
   doneSearch=v;
-  const el=document.getElementById('done-results');
+  const el=searchRoot().querySelector('#done-results');
   if(el)el.innerHTML=doneResultsHTML();
 }
 function renderDoneList(){
   if(!done.length)return'<div class="empty"><span class="empty-icon">🛍</span>購入済アイテムはありません</div>';
   return`<div class="section" style="padding-top:10px">
-    <div class="search-box"><input type="search" id="done-search" placeholder="🔍 品名・依頼者・購入場所・日付で検索" value="${esc(doneSearch)}" oninput="setDoneSearch(this.value)" autocomplete="off"></div>
-    ${sortBar2('doneSort1','doneSort2')}<div id="done-results">${doneResultsHTML()}</div></div>`;
+    ${searchBoxHTML()}${sortBar2('doneSort1','doneSort2')}<div id="done-results">${doneResultsHTML()}</div></div>`;
 }
 
 /* ── マスタ管理タブ ─── */
