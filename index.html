@@ -391,7 +391,7 @@ body.theme-leather{background:#1a1816;background-image:radial-gradient(rgba(255,
 </div>
 
 <script>
-const APP_VERSION='2026-12-12-2'; // 更新時にこの値を変えると新バージョン検知に使えます
+const APP_VERSION='2026-12-15-1'; // 更新時にこの値を変えると新バージョン検知に使えます
 const GAS_URL='https://script.google.com/macros/s/AKfycbygPEd4lQT2YPtNSolSbp7HhBD7ATbXzUrWU0HCBsSsY-jKUAP6w72K_kXU2yGeRkmkWQ/exec';
 let currentGarden=localStorage.getItem('kaidashi_garden')||'';
 let folders=[];
@@ -569,6 +569,21 @@ function fmtDate(s){
   return d.toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric',weekday:'short'});
 }
 function shortUrl(u){try{const x=new URL(u);return x.hostname+(x.pathname.length>1?x.pathname.slice(0,20)+'…':'');}catch{return String(u).slice(0,28)+'…'}}
+// 共有ボタンからは「商品名 | … https://…」のように文章ごと貼られるので、URLの部分だけを取り出す
+function cleanUrl(s){
+  s=String(s||'').trim();
+  const m=s.match(/https?:\/\/[\x21-\x7e]+/);
+  if(m)return m[0].replace(/[)\],.'"]+$/,'');
+  if(/^[\w-]+(\.[\w-]+)+(\/[\x21-\x7e]*)?$/.test(s))return'https://'+s; // https:// が抜けている場合
+  return s;
+}
+// 以前に文章ごと保存されたURLもリンクになるよう、表示時にも取り出す。URLが無ければ文字だけ出す
+function urlHTML(raw){
+  if(!raw)return'';
+  const u=cleanUrl(raw);
+  if(/^https?:\/\//.test(u))return`<a class="url-link" href="${esc(u)}" target="_blank" rel="noopener">🔗 ${esc(shortUrl(u))}</a>`;
+  return`<div class="url-link">🔗 ${esc(raw)}</div>`;
+}
 
 /* ── モード切替 ─── */
 function renderModeBtn(){
@@ -1755,7 +1770,7 @@ async function submitItem(){
   if(warnRequired([[!requester,selectFieldId('f-requester'),'依頼者'],[!name,'f-name','品名'],[!qty,'f-qty','個数']]))return;
   let place=document.getElementById('f-place').value;
   if(place==='__new__')place=(document.getElementById('f-place-new').value||'').trim();
-  const url=(document.getElementById('f-url').value||'').trim();
+  const url=cleanUrl(document.getElementById('f-url').value);
   const memo=(document.getElementById('f-memo').value||'').trim();
   const img=getImgData('f-img-preview');
   const btn=document.getElementById('submit-btn');if(btn)btn.disabled=true;
@@ -1965,7 +1980,7 @@ async function saveEdit(id){
   ]))return;
   let place=document.getElementById('e-place').value;
   if(place==='__new__')place=(document.getElementById('e-place-new').value||'').trim();
-  const url=(document.getElementById('e-url').value||'').trim();
+  const url=cleanUrl(document.getElementById('e-url').value);
   const memo=(document.getElementById('e-memo').value||'').trim();
   const folder=document.getElementById('e-folder')?.value||'';
   const idx=pending.findIndex(i=>i.id===id);
@@ -2808,7 +2823,7 @@ function itemCardHTML(i,opts={}){
         ${i.requester?`<span class="requester-tag">👤 ${esc(i.requester)}</span>`:''}
         ${i.garden?`<span style="font-size:11px;padding:2px 8px;border-radius:20px;background:#e3eef2;color:#5a8a9c;font-weight:600">🏫 ${esc(i.garden)}</span>`:''}
       </div>
-      ${i.url?`<a class="url-link" href="${esc(i.url)}" target="_blank">🔗 ${shortUrl(i.url)}</a>`:''}
+      ${urlHTML(i.url)}
       ${i.memo?`<div style="font-size:12px;color:#5a8ab8;margin-top:2px">${esc(i.memo)}</div>`:''}
       <div style="font-size:11px;color:#7a98a2;margin-top:3px">${fmtDate(isDone?(i.boughtAt||i.created):i.created)}</div>
       ${ordered?`<div class="ordered-date">発注日：${esc(fmtDate(i.orderedAt))}</div>`:''}
